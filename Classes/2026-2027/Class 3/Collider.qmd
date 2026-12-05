@@ -2,7 +2,7 @@
 
 This is an example taken from Scott Cunningham's Causal Inference: The Mixtape to introduce collider bias.
 
-![](images/paste-1.png)
+![](images/paste-1.png){width="251"}
 
 Import these packages.
 
