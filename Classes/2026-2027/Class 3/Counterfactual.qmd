@@ -1,0 +1,578 @@
+# Regression interpretation & counterfactuals
+
+Data from a randomised controlled trial in rural Malawi in 2004 by Rebecca Thornton ([Thornton, 2008, *American Economic Review*](https://doi.org/10.1257/aer.98.5.1829)). The data is also used in Chapter 4 of Scott Cunningham's [*Causal Inference: The Mixtape*](https://mixtape.scunning.com/04-potential_outcomes).
+
+## Context
+
+People in the study were tested for HIV at home. To learn their result, they had to travel to a temporary results centre. Two things were randomly assigned:
+
+- whether a person received a cashincentive (`incentive`) for going to the centre, and how much (`amount`);
+- where the results centres were placed, so the distance (`distance`) between a person's home and the centre is random too.
+
+The question in Thorton's work is how much does a financial incentive change the probability that someone goes to learn their HIV status?
+
+## Data
+
+`hiv.rds`: one row per person, 2,884 rows.
+
+| Variable | Type | Description |
+|-------------------|-------------------|----------------------------------|
+| `village` | integer (ID) | Village identifier |
+| `outcome` | binary (0/1) | **1 = went to the centre to learn their HIV result** |
+| `incentive` | binary (0/1) | 1 = received a cash incentive (any amount) |
+| `amount` | numeric | Amount of the incentive (0 if none) |
+| `distance` | numeric (km) | Distance from home to the assigned results centre |
+| `age` | integer (years) | Age |
+| `agecat` | categorical | Age group: `<18`, `18-35`, `>35` |
+| `hiv2004` | integer (0/1) | HIV test result in 2004 (1 = positive, 0 = negative) |
+
+## Packages
+
+Again, install packages that you do not have with `install.packages()`. You are likely missing `sandwich`, `lmtest`, `marginaleffects` and `ranger`.
+
+```{r}
+library(tidyverse)
+library(janitor)
+library(broom)
+library(sandwich)
+library(lmtest)
+library(marginaleffects)
+library(ranger)
+library(naniar)
+```
+
+# Import and check the data
+
+The file is `hiv.rds`.
+
+```{r}
+df_raw <-
+```
+
+Take a look at your data:
+
+```{r}
+
+```
+
+**Questions**
+
+Using naniar `miss_var_summary()`, check how many missing values there are, and in which variables. Will this be a problem?
+
+```{r}
+
+```
+
+Let's look at the outcome of people whose `incentive` is missing. Is there something weird?
+
+```{r}
+
+```
+
+Look at `hiv2004`. Is there a problem?
+
+```{r}
+
+```
+
+Fortunately, we won't use this variable in this analysis, so this will not be a problem we will have to think about.
+
+Let's build the analysis dataset:
+
+- drop the rows where `incentive` is missing;
+- turn `agecat` into a factor. Then use `fct_relevel("<18")` to set \<18 as the reference category.
+
+```{r}
+df_hiv <-
+    df_raw %>% 
+    
+
+```
+
+# Descriptive statistics
+
+1.  What share of people went to learn their result (`outcome`)?
+2.  The same share, by incentive group.
+3.  The same share, by age group.
+4.  The distribution of `distance` (a histogram or `summary()`).
+
+```{r}
+
+```
+
+Incentives were randomised. We should have similar mean `distance`, `age` and `hiv2004` between people with and without an incentive.
+
+```{r}
+
+```
+
+Do the two groups seem balanced? Is this check enough?
+
+## Outcome x Incentive, again
+
+Let's look at the cross-tabulation between outcome and incentive again. - Are people who received an incentive more likely to go learn their HIV status? - How much more likely people who received an incentive were to go learn their HIV status, compared to people who did not receive an incentive? (in percentage points + as a ratio)
+
+```{r}
+
+```
+
+# Logistic regression
+
+::: {.callout-note appearance="simple"}
+Logistic regression models the probability p that a binary (0/1) outcome equals 1 with a linear equation on the log-odds scale: $log(\frac{p}{1 − p}) = β_0 + β_1x_1 + … + β_nx_n$. `plogis()`turns any linear prediction back into a probability. `exp(β)` yields an odds ratio (OR).
+:::
+
+Fit a logistic regression of `outcome` on `incentive`, `agecat` and `distance`. Display the results as adjusted odds ratios by exponentiating the coefficients, with 95% confidence intervals.
+
+```{r}
+reg_log <-
+tidy(reg_log, conf.int = TRUE)
+
+```
+
+**Questions**
+
+- What does the intercept mean? Transform it to a probability, what does it mean?
+
+```{r}
+
+```
+
+- Interpret the coefficient of `incentive`.
+- Interpret the coefficient of `distance`.
+- Interpret the coefficient of `agecat>35`.
+
+# Risk and odds
+
+Compute the risk of `outcome` and the odds of `outcome` per `incentive` group, using the following formulas:
+
+$$
+\text{risk} = P(Y=1) \qquad \text{odds} = \frac{P(Y=1)}{1 - P(Y=1)}
+$$
+
+(If you have mathematical anxiety and feel lost due to previous traumatic experiences with probabilities, you can get $P(Y=1)$ by taking the mean of `outcome`)
+
+```{r}
+tab_2x2 <-
+    df_hiv
+
+```
+
+Now compute:
+
+- the **risk difference** (RD) = risk with incentive − risk without
+- the **risk ratio** (RR) = risk with incentive / risk without
+- the **odds ratio** (OR) = odds with incentive / odds without
+
+```{r}
+
+```
+
+Compare the RR to the OR you found here and with the OR from the regression.
+
+- Which one seems easiest to understand?
+
+- Which one would you rather report?
+
+# Risk ratios from a regression: robust Poisson regression
+
+We can estimate adjusted risk ratios directly with a Poisson regression with a log link and robust (sandwich) standard errors ([Zou, 2004](https://doi.org/10.1093/aje/kwh090)).
+
+Warning:
+
+- The outcome MUST be coded 0/1. Anything else, and you will have wrong estimates (this has happened to me by being careless)
+
+- Default standard errors are wrong for a binary outcome, they must be replaced by robust ones: `coeftest(model, vcov = sandwich)`
+
+Exponentiated coefficients are risk ratios.
+
+```{r}
+reg_pois <-
+
+# Robust SEs and 95% CIs
+coeftest(reg_pois, vcov = sandwich) %>%
+    tidy(conf.int = TRUE)
+
+```
+
+## Comparison table
+
+| Measure             | Source              | Estimate |
+|---------------------|---------------------|----------|
+| Crude risk ratio    | 2×2 table           |          |
+| Crude odds ratio    | 2×2 table           |          |
+| Adjusted risk ratio | robust Poisson      |          |
+| Adjusted odds ratio | logistic regression |          |
+
+**Questions**
+
+- Why are the crude and adjusted ORs and RRs similar?
+- What would be the risk of interpreting an OR as a RR? Which one should you report?
+
+::: callout-warning
+## Robust Poisson: caution
+
+- Fitted values from a Poisson model are not bounded by 1 (i.e. you can get predictions \> 1). **These are not probabilities**. Poisson regression expects count data. Consequently, goodness-of-fit tests will not work here.
+- This is a common estimation method in public health and epidemiology (a lot of papers use it) as an alternative to the binomial regression (which should be the proper way to estimate risk ratios, but these models have well-known convergence problem).
+- I advise caution when using it, because of the predicted values.
+:::
+
+# Counterfactuals
+
+The logistic model gives a predicted probability for each person, given their characteristics. We can use it to answer the question:
+
+> What would the testing rate be if everybody had received an incentive? If nobody had?
+
+Steps:
+
+1\. Make a copy of `df_hiv` where everybody has `incentive = 1`.\
+2. Make a copy of `df_hiv` where everybody has `incentive = 0`.\
+3. Predict each person's probability in both copies: `predict(reg_log, [new_dataset], type = "response")`. Call them `p1_vector` and `p0_vector`.\
+4. Add these predictions to the original dataset, and compute the individual treatment effect (ITE, `p1 - p0`) between the two predictions.
+
+```{r}
+df_all_treated <-
+p1_vector <- 
+
+df_none_treated <-
+p0_vector  <- 
+
+df_counterfactual <-
+    df_hiv %>%
+    mutate(
+        p1 = p1_vector,
+        p0 = p0_vector,
+        ...
+    )
+```
+
+Now compute:
+
+- the mean outcome (for comparison)
+
+- the average predicted probability if everybody is treated and if nobody is treated
+
+- the average treatment effect (ATE, `mean(p1) - mean(p0)`)
+
+- the marginal risk ratio
+
+- the marginal odds ratio
+
+```{r}
+df_counterfactual %>%
+
+```
+
+**Questions**
+
+- Interpret the average difference in percentage points, the marginal risk ratio and the marginal odds ratios. How do they compare with the robust Poisson RR, with the crude RR, and with the OR?
+
+- With a robust Poisson regression (or logistic regression), you get a **conditional RR** (or conditional OR). With the comparisons we just made, we got a **marginal RR** and a marginal OR. What do you think is the difference?
+
+## Counterfactuals on distance
+
+What would the testing rate be if everybody lived 0.5 km, 1 km, or 5 km away from a center?
+
+```{r}
+# 0.5 km
+
+# 1 km
+
+# 5 km
+
+```
+
+What would the testing rate be if everybody received an incentive and everybody who lived at least 1 km away from a center now had a center within 1 km?
+
+```{r}
+# 0.5 km + incentive
+
+```
+
+::: {.callout-note appearance="simple"}
+There are a lot of possibilities with counterfactuals. Not everything will be of use to you.
+
+Checking what would happen if everybody had received the incentive vs. if nobody had received it is gives you the maximum impact of a policy (these bounds may not be entirely realistic however). For distance: you can't move people's homes, but a ministry could open more centers. Some variables are not policy levers (age, HIV status): changing them will not answer any practical question.
+
+You should define scenarios with decision-makers of feasible policies, translate each into changes in the model's variables, and then use counterfactuals to estimate the impact of these scenarios on the outcome. The effect of each variable you change should be causal (though you can get useful insights from observational data), and the changes you make should stay within the range of the observed data.
+:::
+
+# Counterfactuals with `marginaleffects`
+
+[`marginaleffects`](https://marginaleffects.com/) do all the things we did for you and estimate standard errors (using the delta method).
+
+1.  Average predicted probabilities: `avg_predictions()`.
+
+```{r}
+# Average prediction (the proportion of people with outcome = 1 in the full dataset)
+avg_predictions(
+  reg_log
+)
+
+# Average prediction if everybody had the incentive / no one had the incentive
+avg_predictions(
+  reg_log,
+  variables = list(incentive = c(0, 1))
+)
+
+# Average prediction depending on distance if everyone had an incentive
+avg_predictions(
+  reg_log,
+  variables = list(incentive = 1, distance = c(0.5, 1, 2, 3, 5))
+)
+
+# Average prediction if everyone had an incentive and everybody lived within at least 1km of a center
+avg_predictions(
+  reg_log,
+  newdata = df_hiv %>% mutate(incentive = 1, distance = if_else(distance > 1, 1, distance))
+)
+```
+
+2.  Average difference: `avg_comparisons(..., comparison = "difference")`.
+
+```{r}
+# Risk difference for each variable
+avg_comparisons(
+  reg_log,
+  comparison = "difference"
+)
+
+# Compare simultaneously the effect of incentive and distance. 
+# You can specify a function or a data.frame in this list. Consider "low" as the base scenario. "high" as the alternative scenario.
+# I can't set incentive to x, only to 0 or 1. Idk why.
+
+scenarios <- list(
+    incentive = c(0, 1),
+    distance = function(x) data.frame(low = x, high = if_else(x > 1, 1, x))
+)
+
+avg_comparisons(
+  reg_log,
+  variable = scenarios,
+  comparison = "difference",
+  cross = TRUE
+)
+```
+
+3.  Marginal risk ratio: `avg_comparisons(..., comparison = "lnratioavg", transform = exp)`.
+
+```{r}
+avg_comparisons(
+  reg_log,
+  comparison = "lnratioavg",
+  transform = exp
+)
+
+avg_comparisons(
+  reg_log,
+  newdata = datagrid(distance = c(0.5, 1, 2, 3, 5)),
+  comparison = "lnratioavg",
+  transform = exp
+)
+```
+
+4.  Predicted probability by distance, for each value of incentive: `plot_predictions(reg_log, condition = c("distance", "incentive"))`. `Condition` yields conditional predictions (i.e. predictions made at specific values of other variables). Continuous variables are set at their means, categorical variables are set at their modes.
+
+```{r}
+plot_predictions(reg_log, condition = c("distance", "incentive")) + theme_minimal()
+```
+
+5.  Test hypotheses using avg_predictions()
+
+```{r}
+# Bind your two alternate scenarios together
+# Be sure to create "scenario" such that the value for the alternative scenario comes after the base one
+df_scenarios <- 
+    bind_rows(
+        df_hiv %>% mutate(scenario = "1. Base"),
+        df_hiv %>% mutate(scenario = "2. Alternative", incentive = 1, distance = if_else(distance > 1, 1, distance))
+    )
+
+# by argument allows you to stratify your predictions
+avg_predictions(
+    reg_log,
+    newdata = df_scenarios,
+    by = "scenario"
+)
+
+# Do your hypothesis testing using the hypothesis argument. You can do a lot with it.
+# It allows notations such as "b2 - b1 = 0"
+# I prefer lhs ~ rhs. On the lhs you can specify if you want a ratio or a difference.
+# On the rhs, I specified "reference" so that every estimate is compared to the first row (the reference)
+avg_predictions(
+    reg_log,
+    newdata = df_scenarios,
+    by = "scenario",
+    hypothesis = difference ~ reference
+)
+
+avg_predictions(
+    reg_log,
+    newdata = df_scenarios,
+    by = "scenario",
+    hypothesis = ratio ~ reference
+)
+```
+
+# Counterfactuals with a random forest
+
+We can estimate counterfactuals with any model. Below, we fit a probability forest with the same predictors as the logistic model.
+
+```{r}
+df_hiv <- df_hiv %>% mutate(outcome_f = factor(outcome))
+
+set.seed(999)
+rf <- ranger(
+    outcome_f ~ incentive + agecat + distance,
+    data = df_hiv,
+    probability = TRUE
+)
+rf
+```
+
+Ideally, you should have a proper pipeline with cross-validation and hyperparameter tuning. Here, it will be enough for the point we want to make.
+
+Let's check the RMSE for each (for people who don't know: it tells you how far apart your predictions are from the values you observe on your data):
+
+```{r}
+rmse <- function(y, pred) {
+    sqrt(mean((y - pred)^2))
+}
+rmse(df_hiv$outcome, predict(reg_log, type = "response"))
+rmse(df_hiv$outcome, predict(rf, df_hiv)$predictions[, "1"])
+```
+
+Both models predict equally well. The random forest predicts a little bit better (but very slightly).
+
+With the RF, we can compute the average treatment effect in the same way we did initially when we calculated it by hand (`marginaleffects` won't work, you can't estimate standard errors with a RF). Compare it the ATE from the logistic regression.
+
+```{r}
+predict(rf, df_hiv)$predictions[, "1"] %>% mean() - predict(rf, df_hiv)$predictions[, "0"] %>% mean()
+mean(p1_vector) - mean(p0_vector)
+```
+
+- Which of these two would you trust as the benchmark?
+
+```{r}
+df_hiv %>%
+    group_by(incentive) %>%
+    summarise(mean(outcome))
+```
+
+- Why do you think we observe such a difference?
+
+Nevertheless, check how the RF had slightly lower error compared to the logistic model, BUT the logistic correctly estimated the ATE. A model can predict well, without giving you correct estimates for the effects of a variable.
+
+# Bonus: `DALEX`
+
+::: callout-note
+`DALEX` is a package to help explain how a model achieves a specific prediction. It works on any model ("model agnostic").
+:::
+
+```{r}
+library(DALEX)
+```
+
+## Explainers
+
+`DALEX` wraps each model in an *explainer*: it holds the model, the predictors (X), the observed outcome (Y), and a function that returns predicted probabilities. Giving the prediction function explicitly makes sure both models return the probability of going to the centre (for `ranger`, the column `"1"`).
+
+```{r}
+X_vars <- df_hiv %>% select(incentive, agecat, distance)
+
+explainer_log <- explain(
+    reg_log,
+    data = X_vars,
+    y = df_hiv$outcome,
+    predict_function = \(m, newdata) predict(m, newdata, type = "response"), 
+       # \(x) is another way to create an anonymous function
+    label = "Logistic",
+    verbose = FALSE
+)
+
+explainer_rf <- explain(
+    rf,
+    data = X_vars,
+    y = df_hiv$outcome,
+    predict_function = \(m, newdata) predict(m, newdata)$predictions[, "1"], # This specifies what value of outcome we want to predict
+    label = "Random forest",
+    verbose = FALSE
+)
+```
+
+## Permutation variable importance
+
+This is the VIP I talked about in the slides.
+
+```{r}
+set.seed(999)
+vip_log <- model_parts(explainer_log, loss_function = loss_root_mean_square)
+vip_rf  <- model_parts(explainer_rf,  loss_function = loss_root_mean_square)
+plot(vip_log, vip_rf)
+```
+
+In both models, `incentive` is the most important variable to predict the outcome. RF relies a little bit less on it `incentive` compared to the logistic model.
+
+## SHAP values for one person (waterfall plots)
+
+A waterfall plot shows you how the prediction for an observation breaks down into contributions from each variable. The contributions add up to the difference between this observation's prediction and the average prediction over the dataset. By default, the function takes 25 random orderings of the variables used to compute the contributions (you can specify another nubmer with the parameter B, a higher B give more stable values).
+
+```{r}
+set.seed(999)
+random_person <- slice_sample(X_vars, n = 1)
+random_person
+
+shap_log <- predict_parts(explainer_log, new_observation = random_person, type = "shap")
+plot(shap_log)
+
+shap_rf <- predict_parts(explainer_rf, new_observation = random_person, type = "shap")
+plot(shap_rf)
+
+breakdown_log <- predict_parts(explainer_log, new_observation = random_person, type = "break_down")
+plot(breakdown_log)
+
+breakdown_rf <- predict_parts(explainer_rf, new_observation = random_person, type = "break_down")
+plot(breakdown_rf)
+```
+
+- Bars to the right push the prediction above the average, bars to the left push it below.
+- The two models can give slightly different decompositions for the same person.
+- To change person: execute the slice_sample() function again (or change the seed).
+
+## Partial dependence plots
+
+A partial dependence plot (PDP) answers what would the average predicted probability be if everybody lived at distance x. For each value x, it sets `distance = x` for everybody, predicts using the model, and takes the average. This is very similar to what we did earlier when we defined counterfactuals for `distance`. PDP can be read causally under the same assumptions as other causal inference methods (no unmeasured confounding, etc). Here, distance was randomised for example, so it satisfies our assumptions.
+
+Each grey line is an individual, with the predicted probability of `outcome = 1` for one person as their distance varies (everything else fixed). The thick line is the average (the PDP). We will have few distinct grey lines here, because we have few possible values for `agecat` and `incentive`.
+
+**All of this code comes from Tidy Modeling with R. Check out the book if you need**
+
+```{r}
+plot_pdp <- function(pdp, title) {
+    pdp$agr_profiles %>%
+        as_tibble() %>%
+        mutate(Incentive = str_remove(`_label_`, "^[^_]*_")) %>% 
+        ggplot(aes(`_x_`, `_yhat_`)) +
+        geom_line(data = as_tibble(pdp$cp_profiles),
+                  aes(x = distance, group = `_ids_`),
+                  linewidth = 0.5, alpha = 0.02, color = "gray50") +
+        geom_line(aes(color = Incentive), linewidth = 1.2, alpha = 0.8) +
+        scale_color_brewer(palette = "Dark2") +
+        coord_cartesian(ylim = c(0, 1)) +
+        theme_minimal() +
+        labs(title = title, x = "Distance (km)", y = "Predicted probability of learning one's result")
+}
+```
+
+The profiles are computed for 1,000 randomly drawn people and averaged separately for people who did and did not receive an incentive (`groups = "incentive"`):
+
+```{r}
+set.seed(999)
+pdp_log <- model_profile(explainer_log, variables = "distance", N = 1000, groups = "incentive")
+pdp_rf  <- model_profile(explainer_rf,  variables = "distance", N = 1000, groups = "incentive")
+
+plot_pdp(pdp_log, "Logistic regression")
+plot_pdp(pdp_rf,  "Random forest")
+```
+
+Both curves compare people with incentive, and without incentive. Y axis is the probability of outcome = 1. X is the distance. For the logistic regression, we get a smooth curve. However, notice the non-linearity with the RF: among people with an incentive, there is a sudden drop at around 0.5km, then the effect stays flat overall after that threshold. It is possible there is some non-linearity in the effect of distance; it is also possible that, even if distance is randomised, there could be some unobserved confounding that the RF is picking up on for people that are near centers.

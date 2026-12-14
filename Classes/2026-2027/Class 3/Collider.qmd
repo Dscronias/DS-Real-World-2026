@@ -113,16 +113,6 @@ tidy(lm_3, conf.int = TRUE)
 - What is the coefficient of `ability`? What does it mean?
 - Why do we find the true coefficient of `female`, compared to the previous regression?
 
-::: callout-note
-## Backdoor paths
-
-Backdoor paths represent spurious associations between an explanatory variable and a dependent variable when not controlling (counfounder bias) or when controlling for (collider bias) a third one.
-
-Here, including `occupation` opened a backdoor path between `ability` and `wage`. The effect of `ability` on `wage` is introduced because `ability` influences `occupation`.
-
-Ability varies, but the model does not account for it since we did not include it in the second equation, so the total effect of ability on wage is reflected in the other coefficients of the model. They become **biased**.
-:::
-
 ## Final table
 
 ```{r}
